@@ -36,16 +36,17 @@ const BG = { midnight: '#0b1020', nebula: '#100d20', ember: '#1b100d', reef: '#0
 /* ---------- state ---------- */
 const savedDone = jget('rm-done', []);
 const done = new Set(Array.isArray(savedDone) ? savedDone.filter(k => typeof k === 'string') : []);
-let notes = jget('rm-notes', {}); if (!notes || typeof notes !== 'object') notes = {};
-let log = jget('rm-log', {}); if (!log || typeof log !== 'object') log = {};
-const prefs = Object.assign({ hideDone: false, taOnly: false, hideSolved: false, open: [] }, jget('rm-prefs', {}) || {});
+const jobj = k => { const v = jget(k, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+let notes = jobj('rm-notes'), log = jobj('rm-log');
+const prefs = Object.assign({ hideDone: false, taOnly: false, hideSolved: false, open: [] }, jobj('rm-prefs'));
+if (!Array.isArray(prefs.open)) prefs.open = [];
 const saveDone = () => jset('rm-done', [...done]);
 const savePrefs = () => jset('rm-prefs', prefs);
 if (!store.get('rm-seed')) { (D.seeds || []).forEach(k => done.add(k)); saveDone(); store.set('rm-seed', '1'); }
 
 /* ---------- index ---------- */
 const stages = R.stages;
-const topics = [], T = {}, ITEM = {};
+const topics = [], T = Object.create(null), ITEM = Object.create(null);   // no prototype: ids come from the URL
 const S = new Map();
 const add = (scope, k) => { let a = S.get(scope); if (!a) S.set(scope, (a = [])); a.push(k); };
 stages.forEach(st => st.topics.forEach(t => { t.stage = st; topics.push(t); T[t.id] = t; }));
@@ -255,6 +256,7 @@ function viewProjects() {
   return `<p class="crumb"><a href="#/roadmap">Roadmap</a> / My projects</p><h1>My projects — study map</h1>
   <p class="lead">${esc(st ? st.blurb : '')}</p>${st && st.order ? `<p class="muted">${esc(st.order)}</p>` : ''}
   <div class="kv mt"><span>Subtopics and interview questions</span><b data-c="proj"></b></div>${prog('proj')}
+  <h2 class="sr">Projects</h2>
   <div class="grid g2 mt">${projTopics.map(tcard).join('')}</div>`;
 }
 
@@ -298,6 +300,7 @@ function viewTopic(id, q) {
     ${b ? '<button class="btn ghost" data-jump="build">Build it ↓</button>' : ''}${t.questions ? '<button class="btn ghost" data-jump="drill">Interview drill ↓</button>' : ''}` +
     `${t.reading && t.reading.length ? '<button class="btn ghost" data-jump="reading">Reading ↓</button>' : ''}<button class="btn ghost" data-jump="notes">Notes ↓</button>
   </div>
+  <h2 class="sr">Sections</h2>
   ${groups}
   ${b ? section('build', 'Build it', 'your own project for this topic', `<h3>${esc(b.t)}</h3><p class="muted">${esc(b.d)}</p>
     <div class="kv"><span>Definition of done</span><b data-c="tb:${t.id}"></b></div>${prog('tb:' + t.id, 'pr')}
@@ -361,20 +364,21 @@ function viewInterview() {
     `<textarea data-note="n:${esc(s.k)}" style="min-height:90px;margin-top:6px" aria-label="Notes for story: ${esc(s.t)}" placeholder="Situation, numbers, what I decided and why…">${esc(notes['n:' + s.k] || '')}</textarea><p class="saved"></p></details>`)).join('')}</ul>`)}
   ${section('pq', 'Project deep-dive questions', 'the same ticks as each project page', projTopics.filter(t => t.questions).map(t =>
     `<h3 class="mt"><a href="#/t/${t.id}">${esc(t.name)} →</a> <small class="muted" data-c="tq:${t.id}"></small></h3><ul class="checks">${t.questions.map(qq => row('li', qq.k, chk(qq.k, esc(qq.t)))).join('')}</ul>`).join(''))}
-  ${section('roles', 'Company &amp; role research', '', `<p class="muted">Work through <a href="#/t/career" style="color:var(--accent)">Company &amp; role research</a> before applying, then read real job posts:</p>
+  ${section('roles', 'Company &amp; role research', '', `<p class="muted">Work through <a href="#/t/career" style="color:var(--accent);text-decoration:underline">Company &amp; role research</a> before applying, then read real job posts:</p>
     <div class="chips">${(X.roles || []).map(r => `<a class="chip" href="${href(r.u)}" target="_blank" rel="noopener">${esc(r.t)} ↗</a>`).join('')}</div>`)}`;
 }
 
 function viewSettings() {
   const st = R.stats || {}, theme = currentTheme();
+  const docs = topics.reduce((a, t) => a + t.groups.reduce((b, g) => b + g.items.reduce((c, it) => c + (it.docs || []).length, 0), 0), 0);
   return `<p class="crumb">Settings</p><h1>Settings</h1>
   ${section('theme', 'Theme', '', `<div class="row">${THEMES.map(([id, n, c]) => `<button class="btn" data-theme-set="${id}" aria-pressed="${id === theme}"><span style="width:12px;height:12px;border-radius:50%;background:${c};display:inline-block"></span>${n}</button>`).join('')}</div>`)}
   ${section('data', 'Your progress', '', `<p class="muted">Ticks, notes and activity are stored only in this browser. Export a backup to move to another device; importing merges with what is here.</p>
     <div class="row"><button class="btn pri" data-act="export">Export backup</button>
-    <label class="btn" tabindex="0" role="button">Import backup<input type="file" accept="application/json,.json" data-act="import" class="sr"></label>
+    <button class="btn" data-act="pick">Import backup</button><input type="file" accept="application/json,.json" data-act="import" aria-label="Backup file" hidden>
     <button class="btn danger" data-act="reset">Reset all progress</button></div><p class="saved" id="datamsg" role="status"></p>`)}
   ${section('keys', 'Keyboard', '', `<p><kbd>/</kbd> or <kbd>Ctrl</kbd> <kbd>K</kbd> search · <kbd>Esc</kbd> close dialogs · <kbd>Ctrl</kbd>-click a video to open it on YouTube</p>`)}
-  ${section('about', 'About this guide', '', `<div class="grid g4">${[['Topics', st.topics], ['Subtopics', st.items], ['Videos', st.videos], ['Tamil videos', st.tamil], ['Docs', st.docs], ['Practice tasks', st.practice], ['Build projects', st.builds], ['LeetCode problems', st.lc_problems]].map(([l, n]) =>
+  ${section('about', 'About this guide', '', `<div class="grid g4">${[['Topics', st.topics], ['Subtopics', st.items], ['Videos', st.videos], ['Tamil videos', st.tamil], ['Docs', docs], ['Practice tasks', st.practice], ['Build projects', st.builds], ['LeetCode problems', st.lc_problems]].map(([l, n]) =>
     `<div class="tile" style="padding:6px 0"><div class="n">${esc(n)}</div><div class="l">${l}</div></div>`).join('')}</div>
     <p class="muted mt">Topics merged from my Senior → Principal Notion roadmap. Each subtopic links a YouTube explainer (▶ English, த Tamil) checked for availability when the guide was generated; 📄 links go to official docs. Practice tasks and build projects are written to be done on your own after each section.</p>`)}`;
 }
@@ -383,21 +387,24 @@ const viewNotFound = () => `<h1>Not found</h1><p class="lead">That page does not
 
 /* ---------- router ---------- */
 function parseHash() {
-  const h = decodeURIComponent(location.hash.slice(1));
+  const h = location.hash.slice(1);
   if (h && !h.startsWith('/')) {            // links from the old single-page roadmap: #python, #s3
     if (T[h]) return { r: 't', id: h, q: {}, legacy: '#/t/' + h };
     if (/^s\d+$/.test(h)) return { r: 'roadmap', q: { s: h }, legacy: '#/roadmap?s=' + h };
     return { r: 'home', q: {}, legacy: '#/' };
   }
   const [path, qs] = (h || '/').split('?');
-  const parts = path.split('/').filter(Boolean);
+  const parts = path.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch (e) { return x; } });
   return { r: parts[0] || 'home', id: parts[1], q: Object.fromEntries(new URLSearchParams(qs || '')) };
 }
 const TITLES = { home: 'Dashboard', roadmap: 'Roadmap', dsa: 'DSA plan', capstones: 'Capstones', interview: 'Interview prep', projects: 'My projects', settings: 'Settings' };
 function render() {
+  flushNotes();
+  if (!vov.hidden) closeVideo();
+  if (!sov.hidden) closeSearch();
   const p = parseHash();
   if (p.legacy) history.replaceState(null, '', p.legacy);
-  const views = { home: viewHome, roadmap: viewRoadmap, projects: viewProjects, dsa: viewDsa, capstones: viewCapstones, interview: viewInterview, settings: viewSettings };
+  const views = { __proto__: null, home: viewHome, roadmap: viewRoadmap, projects: viewProjects, dsa: viewDsa, capstones: viewCapstones, interview: viewInterview, settings: viewSettings };
   main.innerHTML = p.r === 't' ? viewTopic(p.id, p.q) : (views[p.r] || viewNotFound)(p.q);
   main.insertAdjacentHTML('beforeend', '<footer class="mt2 muted" style="font-size:12.5px;border-top:1px solid var(--line);padding-top:14px">Progress is saved in this browser only. Export a backup from <a href="#/settings" style="text-decoration:underline">Settings</a>.</footer>');
   document.title = `${p.r === 't' && T[p.id] ? T[p.id].name : TITLES[p.r] || 'Not found'} · Principal Path`;
@@ -410,12 +417,13 @@ function render() {
     const sid = T[p.id].stage.id; if (!prefs.open.includes(sid)) setStageOpen(sid, true);
     const a = $(`[data-topic="${p.id}"]`, side); if (a) a.scrollIntoView({ block: 'nearest' });
   }
-  document.body.classList.remove('nav-open');
+  setNav(false);
   paint();
   const target = p.q.i ? (p.q.i === 'build' ? document.getElementById('build') : $(`[data-row="${CSS.escape(p.q.i)}"]`))
     : p.q.s ? document.getElementById('st-' + p.q.s) : p.q.d ? document.getElementById('day-' + p.q.d) : null;
   if (target) {
     const det = target.closest('details'); if (det) det.open = true;
+    target.classList.add('reveal');         // a linked row shows even when a filter would hide it
     requestAnimationFrame(() => { target.scrollIntoView({ block: p.q.i ? 'center' : 'start' }); if (p.q.i) target.classList.add('flash'); });
   } else window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
@@ -435,17 +443,32 @@ document.addEventListener('change', e => {
   else if (el.matches('input[data-act="import"]')) importFile(el);
 });
 
+const pendingNotes = new Map();             // note key -> textarea with unsaved text
 let noteTimer;
+function flushNotes() {
+  clearTimeout(noteTimer);
+  if (!pendingNotes.size) return;
+  pendingNotes.forEach((ta, k) => { if (ta.value.trim()) notes[k] = ta.value; else delete notes[k]; });
+  const ok = jset('rm-notes', notes);
+  pendingNotes.forEach(ta => {
+    const msg = ta.parentElement.querySelector('.saved');
+    if (msg) msg.textContent = ok ? `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Could not save: browser storage is full or blocked.';
+  });
+  pendingNotes.clear();
+}
 document.addEventListener('input', e => {
   const ta = e.target.closest('textarea[data-note]'); if (!ta) return;
   const msg = ta.parentElement.querySelector('.saved'); if (msg) msg.textContent = 'Saving…';
-  clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => {
-    const k = ta.dataset.note; if (ta.value.trim()) notes[k] = ta.value; else delete notes[k];
-    const ok = jset('rm-notes', notes);
-    if (msg) msg.textContent = ok ? `Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Could not save: browser storage is full or blocked.';
-  }, 400);
+  pendingNotes.set(ta.dataset.note, ta);
+  clearTimeout(noteTimer); noteTimer = setTimeout(flushNotes, 400);
 });
+window.addEventListener('pagehide', flushNotes);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushNotes(); });
+
+function setNav(open) {
+  document.body.classList.toggle('nav-open', open);
+  $('.burger').setAttribute('aria-expanded', open);
+}
 
 let resetArmed = 0;
 document.addEventListener('click', e => {
@@ -454,8 +477,8 @@ document.addEventListener('click', e => {
   if (yt && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.button === 0) { e.preventDefault(); openVideo(yt); return; }
   const stb = t.closest('.st > button');
   if (stb) { const id = stb.parentElement.dataset.st; setStageOpen(id, !stb.parentElement.classList.contains('open')); return; }
-  if (t.closest('.burger')) { const open = !document.body.classList.contains('nav-open'); document.body.classList.toggle('nav-open', open); t.closest('.burger').setAttribute('aria-expanded', open); return; }
-  if (document.body.classList.contains('nav-open') && !t.closest('.side')) { document.body.classList.remove('nav-open'); return; }
+  if (t.closest('.burger')) { setNav(!document.body.classList.contains('nav-open')); return; }
+  if (document.body.classList.contains('nav-open') && !t.closest('.side')) { setNav(false); return; }
   if (t.closest('[data-skip]')) { e.preventDefault(); main.focus(); return; }
   if (t.closest('#sbtn')) { openSearch(); return; }
   const th = t.closest('[data-theme-set]'); if (th) { setTheme(th.dataset.themeSet); return; }
@@ -473,6 +496,7 @@ document.addEventListener('click', e => {
     document.body.classList.toggle({ hideDone: 'hide-done', taOnly: 'ta-only', hideSolved: 'hide-solved' }[a], prefs[a]);
   } else if (a === 'hideFull') { act.setAttribute('aria-pressed', act.getAttribute('aria-pressed') !== 'true'); filterCards(); }
   else if (a === 'export') exportData();
+  else if (a === 'pick') $('input[data-act="import"]').click();
   else if (a === 'reset') {
     const msg = $('#datamsg');
     if (Date.now() - resetArmed > 5000) { resetArmed = Date.now(); act.textContent = 'Click again to erase everything'; if (msg) msg.textContent = 'This clears every tick, note and the activity log in this browser.'; setTimeout(() => { if (act.isConnected) act.textContent = 'Reset all progress'; }, 5000); return; }
@@ -497,6 +521,7 @@ function setTheme(n) {
 }
 
 /* ---------- video modal ---------- */
+const setInert = on => $$('.app, .skip').forEach(x => { x.inert = on; });   // page behind an open dialog
 const vov = document.getElementById('vov'); let vReturn = null;
 function openVideo(a) {
   const id = a.dataset.yt; vReturn = a;
@@ -509,9 +534,9 @@ function openVideo(a) {
   if (k && (ITEM[k] || k.startsWith('lc:'))) {
     mark.hidden = false; mark.innerHTML = chk(k, `Mark “${esc(ITEM[k] ? ITEM[k].n : (a.closest('[data-row]') || {}).textContent || k)}” done`);
   } else { mark.hidden = true; mark.innerHTML = ''; }
-  vov.hidden = false; document.body.style.overflow = 'hidden'; $('#vclose').focus();
+  vov.hidden = false; setInert(true); document.body.style.overflow = 'hidden'; $('#vclose').focus();
 }
-function closeVideo() { $('#player').innerHTML = ''; vov.hidden = true; document.body.style.overflow = ''; if (vReturn && vReturn.isConnected) vReturn.focus(); }
+function closeVideo() { $('#player').innerHTML = ''; vov.hidden = true; setInert(false); document.body.style.overflow = ''; if (vReturn && vReturn.isConnected) vReturn.focus(); }
 vov.addEventListener('click', e => { if (e.target === vov || e.target.closest('#vclose')) closeVideo(); });
 
 /* ---------- search ---------- */
@@ -531,7 +556,8 @@ function buildSearch() {
     if (t.build) push('Build projects', t.build.t, t.name, `#/t/${t.id}?i=build`, t.build.d);
     (t.questions || []).forEach(q => push('Interview', q.t, t.name, `#/t/${t.id}?i=${encodeURIComponent(q.k)}`, ''));
   });
-  D.days.forEach(d => d.p.forEach(p => push('LeetCode', `${p.num}. ${p.t}`, `Day ${d.n} · ${d.t}`, `#/dsa?i=${encodeURIComponent(p.k)}`, d.t + ' ' + p.diff)));
+  const seen = new Set();                   // review days repeat problems: list each once
+  D.days.forEach(d => d.p.forEach(p => seen.has(p.k) || seen.add(p.k) && push('LeetCode', `${p.num}. ${p.t}`, `Day ${d.n} · ${d.t}`, `#/dsa?i=${encodeURIComponent(p.k)}`, d.t + ' ' + p.diff)));
   [...(X.capstone || []), ...(X.aicap || []), ...(X.readiness || [])].forEach(c => push('Capstones', c.t, '', `#/capstones?i=${encodeURIComponent(c.k)}`, ''));
   (X.stories || []).forEach(s => push('Interview', s.t, 'Story bank', `#/interview?i=${encodeURIComponent(s.k)}`, ''));
 }
@@ -547,19 +573,20 @@ function runSearch() {
     res.sort((a, b) => score(a) - score(b));
   }
   const by = {}; res.forEach(r => { (by[r.g] = by[r.g] || []).length < 8 && by[r.g].push(r); });
-  const hl = s => toks.length ? esc(s).replace(new RegExp('(' + toks.map(t => reEsc(esc(t))).join('|') + ')', 'gi'), '<mark>$1</mark>') : esc(s);
+  const re = toks.length ? new RegExp('(' + toks.map(reEsc).join('|') + ')', 'gi') : null;
+  const hl = s => (re ? s.split(re).map((x, j) => (j % 2 ? `<mark>${esc(x)}</mark>` : esc(x))).join('') : esc(s));
   let i = 0;
-  sres.innerHTML = GROUPS.filter(g => by[g]).map(g => `<h6>${g}</h6>` + by[g].map(r =>
-    `<a href="${r.h}" role="option" id="sr${i}" data-i="${i++}">${hl(r.t)}${r.s ? `<span>${esc(r.s)}</span>` : ''}</a>`).join('')).join('') ||
-    `<p class="empty" style="padding:12px">Nothing matches “${esc(sq.value)}”.</p>`;
+  sres.innerHTML = GROUPS.filter(g => by[g]).map(g => `<div role="group" aria-label="${g}"><h6 role="presentation">${g}</h6>` + by[g].map(r =>
+    `<a href="${r.h}" role="option" id="sr${i}" data-i="${i++}">${hl(r.t)}${r.s ? `<span>${esc(r.s)}</span>` : ''}</a>`).join('') + '</div>').join('') ||
+    `<p class="empty" role="option" aria-disabled="true" style="padding:12px">Nothing matches “${esc(sq.value)}”.</p>`;
   sel = 0; markSel();
 }
 function markSel() {
-  const all = $$('a[data-i]', sres); all.forEach((a, j) => a.classList.toggle('sel', j === sel));
-  if (all[sel]) { all[sel].scrollIntoView({ block: 'nearest' }); sq.setAttribute('aria-activedescendant', all[sel].id); }
+  const all = $$('a[data-i]', sres); all.forEach((a, j) => { a.classList.toggle('sel', j === sel); a.setAttribute('aria-selected', j === sel); });
+  if (all[sel]) { all[sel].scrollIntoView({ block: 'nearest' }); sq.setAttribute('aria-activedescendant', all[sel].id); } else sq.removeAttribute('aria-activedescendant');
 }
-function openSearch() { sReturn = document.activeElement; sov.hidden = false; sq.value = ''; runSearch(); sq.focus(); }
-function closeSearch() { sov.hidden = true; if (sReturn && sReturn.isConnected) sReturn.focus(); }
+function openSearch() { sReturn = document.activeElement; sov.hidden = false; setInert(true); sq.value = ''; runSearch(); sq.focus(); }
+function closeSearch() { sov.hidden = true; setInert(false); if (sReturn && sReturn.isConnected) sReturn.focus(); }
 sq.addEventListener('input', runSearch);
 sq.addEventListener('keydown', e => {
   const n = $$('a[data-i]', sres).length;
@@ -575,7 +602,14 @@ function navigate(h) { if (location.hash === h) render(); else location.hash = h
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (!vov.hidden) closeVideo(); else if (!sov.hidden) closeSearch(); else document.body.classList.remove('nav-open');
+    if (!vov.hidden) closeVideo(); else if (!sov.hidden) closeSearch();
+    else if (document.body.classList.contains('nav-open')) { setNav(false); $('.burger').focus(); }
+    return;
+  }
+  const dlg = !vov.hidden ? vov : !sov.hidden ? sov : null;
+  if (e.key === 'Tab' && dlg) {             // keep keyboard focus inside the open dialog
+    const f = $$('a[href], button, input, iframe', dlg).filter(x => x.offsetParent), edge = e.shiftKey ? f[0] : f[f.length - 1];
+    if (document.activeElement === edge || !dlg.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); }
     return;
   }
   const el = document.activeElement, typing = el && (/^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|file)$/.test(el.type)));
@@ -583,7 +617,6 @@ document.addEventListener('keydown', e => {
     if (!vov.hidden) return;
     e.preventDefault(); if (sov.hidden) openSearch(); else closeSearch();
   }
-  if (e.key === 'Enter' && el && el.matches('label.btn[role="button"]')) { const f = $('input[type="file"]', el); if (f) f.click(); }
 });
 
 /* ---------- backup ---------- */
@@ -594,6 +627,8 @@ function exportData() {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   const m = $('#datamsg'); if (m) m.textContent = `Exported ${done.size} ticks and ${Object.keys(notes).length} notes.`;
 }
+// Keep both versions when a backup and this browser disagree; importing twice changes nothing.
+const mergeNote = (mine, theirs) => (!mine || theirs.includes(mine) ? theirs : mine.includes(theirs) ? mine : `${mine}\n\n--- imported ---\n${theirs}`);
 function importFile(input) {
   const f = input.files && input.files[0], m = $('#datamsg'); if (!f) return;
   const rd = new FileReader();
@@ -602,8 +637,8 @@ function importFile(input) {
       const d = JSON.parse(rd.result), ticks = Array.isArray(d) ? d : d.done;
       if (!Array.isArray(ticks)) throw new Error('no ticks');
       const before = done.size; ticks.forEach(k => { if (typeof k === 'string') done.add(k); }); saveDone();
-      if (d.notes && typeof d.notes === 'object') { Object.entries(d.notes).forEach(([k, v]) => { if (typeof v === 'string' && v.trim()) notes[k] = v; }); jset('rm-notes', notes); }
-      if (d.log && typeof d.log === 'object') { Object.entries(d.log).forEach(([k, v]) => { if (/^\d{4}-\d\d-\d\d$/.test(k) && v > 0) log[k] = Math.max(log[k] || 0, +v); }); jset('rm-log', log); }
+      if (d.notes && typeof d.notes === 'object') { Object.entries(d.notes).forEach(([k, v]) => { if (typeof v === 'string' && v.trim()) notes[k] = mergeNote(notes[k], v); }); jset('rm-notes', notes); }
+      if (d.log && typeof d.log === 'object') { Object.entries(d.log).forEach(([k, v]) => { if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(+v) && v > 0) log[k] = Math.max(log[k] || 0, +v); }); jset('rm-log', log); }
       render(); const m2 = $('#datamsg'); if (m2) m2.textContent = `Imported: ${done.size - before} new ticks merged.`;
     } catch (err) { if (m) m.textContent = 'That file is not a Principal Path backup.'; }
   };
@@ -614,6 +649,16 @@ function importFile(input) {
 renderSide();
 setTheme(currentTheme());
 window.addEventListener('hashchange', render);
-window.addEventListener('storage', e => { if (e.key === 'rm-done') { done.clear(); (jget('rm-done', []) || []).forEach(k => done.add(k)); render(); } });
+// Another tab changed something: update in place, so typing here is never interrupted.
+function syncFromStorage() {
+  const d = jget('rm-done', []);
+  done.clear(); (Array.isArray(d) ? d : []).forEach(k => { if (typeof k === 'string') done.add(k); });
+  notes = jobj('rm-notes'); log = jobj('rm-log');
+  $$('input[data-k]').forEach(x => { x.checked = done.has(x.dataset.k); const r = x.closest('[data-row]'); if (r) r.classList.toggle('done', x.checked); });
+  $$('textarea[data-note]').forEach(ta => { if (ta !== document.activeElement && !pendingNotes.has(ta.dataset.note)) ta.value = notes[ta.dataset.note] || ''; });
+  paint();
+}
+window.addEventListener('storage', e => { if (e.key === null || /^rm-(done|notes|log)$/.test(e.key)) syncFromStorage(); });
+window.addEventListener('pageshow', e => { if (e.persisted) syncFromStorage(); });
 render();
 })();
